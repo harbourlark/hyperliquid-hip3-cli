@@ -1,5 +1,7 @@
 # hyperliquid-hip3-cli
 
+![Hyperliquid HIP-3 CLI terminal demo](https://raw.githubusercontent.com/harbourlark/hyperliquid-hip3-cli/main/assets/demo.gif)
+
 A TypeScript command line tool for Hyperliquid HIP-3 builder-deployed perpetual DEXs, built on the Siebly Hyperliquid SDK [`@siebly/hyperliquid-api`](https://www.npmjs.com/package/@siebly/hyperliquid-api), the leading community maintained open-source SDK for Hyperliquid.
 
 HIP-3 lets builders deploy their own perpetual DEXs on Hyperliquid. Their markets use `dex:COIN` names such as `xyz:TSLA`, and orders use asset ids from 100000 upwards. This tool lists those DEXs and markets, inspects order books, streams live prices over WebSocket, shows a wallet's HIP-3 positions, and prepares HIP-3 orders.
