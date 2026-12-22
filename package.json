@@ -1,6 +1,6 @@
 {
   "name": "hyperliquid-hip3-cli",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "TypeScript CLI for Hyperliquid HIP-3 builder-deployed perpetual DEXs: list DEXs and markets, inspect order books, stream live prices and trades, check positions, and prepare orders, built with @siebly/hyperliquid-api.",
   "type": "module",
   "bin": {

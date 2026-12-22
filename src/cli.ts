@@ -6,6 +6,7 @@ import { runDexs } from './commands/dexs.js';
 import { runMarkets } from './commands/markets.js';
 import { runOrder } from './commands/order.js';
 import { runPositions } from './commands/positions.js';
+import { runScan } from './commands/scan.js';
 import { runStream } from './commands/stream.js';
 
 async function main(): Promise<void> {
@@ -20,6 +21,9 @@ async function main(): Promise<void> {
       return;
     case 'markets':
       await runMarkets(parsed.options);
+      return;
+    case 'scan':
+      await runScan(parsed.options);
       return;
     case 'book':
       await runBook(parsed.options);

@@ -1,10 +1,14 @@
 import type { Side, Tif } from './orders.js';
+import { parseExportFormat, type ExportFormat } from './export.js';
+import { DEFAULT_DEPTH_BAND_BPS } from './orderbook.js';
+import { SCAN_SORTS, type ScanSort } from './scan.js';
 
 export const USAGE = `hyperliquid-hip3-cli: explore and trade Hyperliquid HIP-3 builder-deployed perpetual DEXs
 
 Usage:
   hl-hip3 dexs                                   List HIP-3 DEXs with deployers, limits, deposits and market counts
   hl-hip3 markets --dex <name> | --all           List HIP-3 markets with prices, funding, open interest and leverage
+  hl-hip3 scan [--dex <name>]                    Scan markets across every HIP-3 DEX, ranked by volume, open interest or funding
   hl-hip3 book --coin <dex:COIN>                 Show the order book for a HIP-3 market
   hl-hip3 stream [--dex <name>] [--coin <dex:COIN>]  Stream live HIP-3 prices, best bid and offer, or trades
   hl-hip3 positions --address 0x... [--dex <name> | --all]  Show a wallet's HIP-3 positions and margin
@@ -18,6 +22,18 @@ Options:
   --address <0x...>     Wallet address (or HYPERLIQUID_ACCOUNT_ADDRESS)
   --sort <field>        dexs: volume | markets | deposit | name (default volume)
                         markets: volume | oi | funding | name (default volume)
+                        scan: volume | oi | funding | change | spread | depth | name (default volume)
+  --min-volume <usd>    scan: minimum 24 hour volume in USD
+  --min-oi <usd>        scan: minimum open interest in USD
+  --min-funding-apr <p> scan: minimum absolute annualised funding APR in percent
+  --search <term>       scan: market name or DEX name contains this text
+  --book                scan: add live L2 spread, top-of-book depth, band depth and imbalance
+  --max-spread-bps <n>  scan: keep markets with a spread of at most this many bps (implies --book)
+  --min-depth-usd <n>   scan: keep markets with at least this much USD depth in the band (implies --book)
+  --depth-bps <n>       scan: depth band around the book mid in bps (default 50)
+  --book-limit <n>      scan: maximum number of L2 books to fetch
+  --out <file>          scan: write the shown rows to a file
+  --format <fmt>        scan --out: csv | json | jsonl (default: from the file extension, otherwise jsonl)
   --limit <n>           Maximum rows to print
   --depth <n>           book: levels per side (default 10)
   --watch               book: keep updating from the live l2Book WebSocket feed
@@ -57,6 +73,24 @@ export interface MarketsOptions extends CommonOptions {
   includeDelisted: boolean;
 }
 
+export interface ScanOptions extends CommonOptions {
+  dex?: string;
+  sort: ScanSort;
+  limit?: number;
+  includeDelisted: boolean;
+  minVolume?: number;
+  minOi?: number;
+  minFundingApr?: number;
+  search?: string;
+  book: boolean;
+  maxSpreadBps?: number;
+  minDepthUsd?: number;
+  depthBps: number;
+  bookLimit?: number;
+  out?: string;
+  format?: ExportFormat;
+}
+
 export interface BookOptions extends CommonOptions {
   coin: string;
   depth: number;
@@ -93,17 +127,20 @@ export type ParsedArgs =
   | { command: 'help' }
   | { command: 'dexs'; options: DexsOptions }
   | { command: 'markets'; options: MarketsOptions }
+  | { command: 'scan'; options: ScanOptions }
   | { command: 'book'; options: BookOptions }
   | { command: 'stream'; options: StreamOptions }
   | { command: 'positions'; options: PositionsOptions }
   | { command: 'order'; options: OrderOptions };
 
 const BOOLEAN_FLAGS = new Set([
-  'live', 'testnet', 'json', 'help', 'h', 'all', 'watch', 'include-delisted', 'details', 'reduce-only',
+  'live', 'testnet', 'json', 'help', 'h', 'all', 'watch', 'include-delisted', 'details', 'reduce-only', 'book',
 ]);
 
 const KNOWN = new Set([
   'dex', 'coin', 'address', 'sort', 'limit', 'depth', 'duration', 'side', 'size', 'usd', 'price', 'tif', 'slippage',
+  'min-volume', 'min-oi', 'min-funding-apr', 'search', 'max-spread-bps', 'min-depth-usd', 'depth-bps', 'book-limit',
+  'out', 'format',
 ]);
 
 interface RawFlags {
@@ -184,6 +221,14 @@ function common(flags: RawFlags): CommonOptions {
   return { testnet: flags.booleans.has('testnet'), json: flags.booleans.has('json') };
 }
 
+function nonNegative(flags: RawFlags, name: string): number | undefined {
+  const value = numberFlag(flags, name);
+  if (value !== undefined && value < 0) {
+    throw new Error('--' + name + ' must be 0 or greater');
+  }
+  return value;
+}
+
 function duration(flags: RawFlags): number | undefined {
   const value = numberFlag(flags, 'duration');
   if (value !== undefined && value <= 0) {
@@ -233,6 +278,49 @@ export function parseCliArgs(argv: string[]): ParsedArgs {
       const limit = positiveInt(flags, 'limit');
       if (limit !== undefined) options.limit = limit;
       return { command: 'markets', options };
+    }
+    case 'scan': {
+      const options: ScanOptions = {
+        ...base,
+        sort: choice(flags, 'sort', SCAN_SORTS, 'volume'),
+        includeDelisted: flags.booleans.has('include-delisted'),
+        book: flags.booleans.has('book'),
+        depthBps: numberFlag(flags, 'depth-bps') ?? DEFAULT_DEPTH_BAND_BPS,
+      };
+      if (!(options.depthBps > 0)) {
+        throw new Error('--depth-bps must be greater than 0');
+      }
+      const dex = flags.values.get('dex')?.trim();
+      if (dex) options.dex = dex;
+      const limit = positiveInt(flags, 'limit');
+      if (limit !== undefined) options.limit = limit;
+      const minVolume = nonNegative(flags, 'min-volume');
+      if (minVolume !== undefined) options.minVolume = minVolume;
+      const minOi = nonNegative(flags, 'min-oi');
+      if (minOi !== undefined) options.minOi = minOi;
+      const minFundingApr = nonNegative(flags, 'min-funding-apr');
+      if (minFundingApr !== undefined) options.minFundingApr = minFundingApr;
+      const search = flags.values.get('search')?.trim();
+      if (search) options.search = search;
+      const maxSpread = nonNegative(flags, 'max-spread-bps');
+      if (maxSpread !== undefined) options.maxSpreadBps = maxSpread;
+      const minDepth = nonNegative(flags, 'min-depth-usd');
+      if (minDepth !== undefined) options.minDepthUsd = minDepth;
+      const bookLimit = positiveInt(flags, 'book-limit');
+      if (bookLimit !== undefined) options.bookLimit = bookLimit;
+      const out = flags.values.get('out')?.trim();
+      if (out) options.out = out;
+      const format = parseExportFormat(flags.values.get('format'));
+      if (format !== undefined) {
+        if (!out) {
+          throw new Error('--format needs --out <file>');
+        }
+        options.format = format;
+      }
+      if ((options.sort === 'spread' || options.sort === 'depth') && !options.book && maxSpread === undefined && minDepth === undefined) {
+        options.book = true;
+      }
+      return { command: 'scan', options };
     }
     case 'book': {
       const coin = flags.values.get('coin')?.trim();
