@@ -8,7 +8,22 @@ HIP-3 lets builders deploy their own perpetual DEXs on Hyperliquid. Their market
 
 ## Setup
 
+From npm, with Node.js 20 or newer:
+
 ```bash
+# Run without installing
+npx --yes hyperliquid-hip3-cli --help
+
+# Or install globally, which adds the hl-hip3 command
+npm install -g hyperliquid-hip3-cli
+hl-hip3 --help
+```
+
+Or from a clone of this repository:
+
+```bash
+git clone https://github.com/harbourlark/hyperliquid-hip3-cli.git
+cd hyperliquid-hip3-cli
 npm install
 npm run build
 node dist/cli.js dexs
